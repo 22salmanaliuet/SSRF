@@ -1,0 +1,81 @@
+{
+  "tool": "SEDF - SSRF Exploitation and Defense Framework",
+  "version": "1.0.0",
+  "scan_duration_seconds": 6.89,
+  "scan_time": "2026-07-17T03:39:38Z",
+  "total_findings": 6,
+  "findings": [
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://localhost",
+      "evidence": "Response diverges from baseline for internal-host payload (baseline 2435b vs 10697b) \u2014 possible internal content disclosure",
+      "severity": "HIGH",
+      "response_code": 200,
+      "response_time": 0.8705214340006933,
+      "timestamp": 1784259580.2557235,
+      "remediation": "Block internal IP ranges (127.0.0.0/8, 169.254.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) at the application layer. Use a DNS rebinding-resistant resolver. Consider disabling gopher:// and other non-HTTP schemes.",
+      "timestamp_iso": "2026-07-17T03:39:40Z"
+    },
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://127.0.0.1",
+      "evidence": "Response diverges from baseline for internal-host payload (baseline 2435b vs 10697b) \u2014 possible internal content disclosure",
+      "severity": "HIGH",
+      "response_code": 200,
+      "response_time": 0.8750840509892441,
+      "timestamp": 1784259580.2589355,
+      "remediation": "Block internal IP ranges (127.0.0.0/8, 169.254.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) at the application layer. Use a DNS rebinding-resistant resolver. Consider disabling gopher:// and other non-HTTP schemes.",
+      "timestamp_iso": "2026-07-17T03:39:40Z"
+    },
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://127.0.0.1:80",
+      "evidence": "Response diverges from baseline for internal-host payload (baseline 2435b vs 10697b) \u2014 possible internal content disclosure",
+      "severity": "HIGH",
+      "response_code": 200,
+      "response_time": 0.879574438004056,
+      "timestamp": 1784259580.2647023,
+      "remediation": "Block internal IP ranges (127.0.0.0/8, 169.254.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) at the application layer. Use a DNS rebinding-resistant resolver. Consider disabling gopher:// and other non-HTTP schemes.",
+      "timestamp_iso": "2026-07-17T03:39:40Z"
+    },
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://evil.com@127.0.0.1",
+      "evidence": "Response diverges from baseline for internal-host payload (baseline 2435b vs 10697b) \u2014 possible internal content disclosure",
+      "severity": "HIGH",
+      "response_code": 200,
+      "response_time": 0.7554497449891642,
+      "timestamp": 1784259584.405071,
+      "remediation": "Block internal IP ranges (127.0.0.0/8, 169.254.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) at the application layer. Use a DNS rebinding-resistant resolver. Consider disabling gopher:// and other non-HTTP schemes.",
+      "timestamp_iso": "2026-07-17T03:39:44Z"
+    },
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://127.0.0.1%0d%0a",
+      "evidence": "Internal address found in JSON response",
+      "severity": "MEDIUM",
+      "response_code": 400,
+      "response_time": 0.7204205509915482,
+      "timestamp": 1784259585.218825,
+      "remediation": "Validate and sanitize URL inputs server-side. Implement an allowlist of permitted domains/IPs. Use a dedicated outbound proxy that enforces these rules.",
+      "timestamp_iso": "2026-07-17T03:39:45Z"
+    },
+    {
+      "url": "https://0a8c00e103db2f66802b3f5500d600bb.web-security-academy.net/product/stock",
+      "param": "__body__",
+      "payload": "http://127.0.0.1%09",
+      "evidence": "Internal address found in JSON response",
+      "severity": "MEDIUM",
+      "response_code": 400,
+      "response_time": 0.7262937909981702,
+      "timestamp": 1784259585.2223856,
+      "remediation": "Validate and sanitize URL inputs server-side. Implement an allowlist of permitted domains/IPs. Use a dedicated outbound proxy that enforces these rules.",
+      "timestamp_iso": "2026-07-17T03:39:45Z"
+    }
+  ]
+}

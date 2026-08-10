@@ -73,7 +73,11 @@ const DefenseTester = () => {
                     sanitizeHeaders: 'Header Sanitization',
                     dnsRebind: 'DNS Rebinding Protection'
                   }).map(([key, label]) => (
-                    <label key={key} className="flex items-center gap-3 cursor-pointer group">
+                    <label
+                      key={key}
+                      onClick={() => toggleDefense(key)}
+                      className="flex items-center gap-3 cursor-pointer group select-none"
+                    >
                       <div className={`w-5 h-5 rounded border flex items-center justify-center transition-colors ${
                         defenses[key] ? 'bg-primary border-primary' : 'bg-[#0a0c10] border-gray-600 group-hover:border-primary'
                       }`}>

@@ -41,17 +41,37 @@ class DefenseChecker:
         self.client = HTTPClient(args)
         self.base_url = args.url
 
-    def run(self):
+    # Maps the GUI's "Simulated Defenses" checkboxes onto the specific test
+    # methods they control. Scheme filtering and cloud-metadata blocking
+    # have no dedicated checkbox — they're treated as always-on core checks.
+    TOGGLEABLE_TESTS = {
+        "allowlist": "_test_url_parser_inconsistency",
+        "blockPrivate": "_test_private_ip_block",
+        "noRedirects": "_test_redirect_chain",
+        "sanitizeHeaders": "_test_error_leakage",
+        "dnsRebind": "_test_dns_rebinding",
+    }
+    CORE_TESTS = ["_test_scheme_filter", "_test_cloud_metadata_block"]
+
+    def run(self, selected_tests: Optional[List[str]] = None):
+        """
+        selected_tests: GUI checkbox keys (see TOGGLEABLE_TESTS) to run, in
+            addition to the always-on core tests. None (the CLI default)
+            runs everything.
+        """
         print("\n[*] Running SSRF Defense Analysis ...\n")
         results = []
 
-        results.append(self._test_private_ip_block())
-        results.append(self._test_scheme_filter())
-        results.append(self._test_redirect_chain())
-        results.append(self._test_url_parser_inconsistency())
-        results.append(self._test_error_leakage())
-        results.append(self._test_cloud_metadata_block())
-        results.append(self._test_dns_rebinding())
+        if selected_tests is None:
+            method_names = list(self.TOGGLEABLE_TESTS.values()) + self.CORE_TESTS
+        else:
+            method_names = [
+                self.TOGGLEABLE_TESTS[key] for key in selected_tests
+                if key in self.TOGGLEABLE_TESTS
+            ] + self.CORE_TESTS
+
+        for method_name in method_names:
+            results.append(getattr(self, method_name)())
 
         self._print_defense_summary(results)
         self._add_recommendations_to_report(results)
@@ -102,6 +122,7 @@ class DefenseChecker:
 
     def _test_scheme_filter(self) -> DefenseTestResult:
         """Test if non-HTTP schemes (file://, gopher://) are blocked."""
+        tested = False
         for scheme, payload in [
             ("file://", "file:///etc/passwd"),
             ("gopher://", "gopher://127.0.0.1:6379/"),
@@ -110,6 +131,7 @@ class DefenseChecker:
             resp = self._send(payload)
             if resp is None:
                 continue
+            tested = True
             body = resp.get("body", "")
             status = resp.get("status_code", 0)
 
@@ -125,6 +147,15 @@ class DefenseChecker:
                     "Allowlist only http:// and https:// schemes. "
                     "Explicitly reject file://, gopher://, dict://, ftp://, etc."
                 )
+
+        if not tested:
+            return DefenseTestResult(
+                "URL Scheme Filtering",
+                "UNKNOWN",
+                "Could not send scheme-filter test requests (no FUZZ marker, "
+                "or all requests failed) — no schemes were actually tested.",
+                "Manually verify that file://, gopher://, and dict:// are blocked."
+            )
 
         return DefenseTestResult(
             "URL Scheme Filtering",

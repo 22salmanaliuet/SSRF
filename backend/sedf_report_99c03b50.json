@@ -1,0 +1,8 @@
+{
+  "tool": "SEDF - SSRF Exploitation and Defense Framework",
+  "version": "1.0.0",
+  "scan_duration_seconds": 5.53,
+  "scan_time": "2026-07-17T03:36:17Z",
+  "total_findings": 0,
+  "findings": []
+}

@@ -5,20 +5,60 @@
 @layer base {
   body {
     @apply bg-background text-white antialiased font-sans;
+    background-image:
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(59, 130, 246, 0.10), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 0%, rgba(59, 130, 246, 0.06), transparent 55%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background: rgba(59, 130, 246, 0.35);
+  }
+
+  :focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  /* Slim, brand-coloured scrollbar app-wide (not just the terminal panel) */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2b3040 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #2b3040;
+    border-radius: 4px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #3b82f6;
   }
 }
 
-/* Custom Scrollbar for Terminal */
+/* Subtle depth on every card, without touching every page file */
+.bg-card {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 20px -12px rgba(0, 0, 0, 0.55);
+  transition: border-color 150ms ease;
+}
+
+/* Custom Scrollbar for Terminal (kept distinct: slightly bolder than the app-wide one) */
 .terminal-scroll::-webkit-scrollbar {
   width: 8px;
 }
 .terminal-scroll::-webkit-scrollbar-track {
-  background: #1a1d27; 
+  background: #1a1d27;
 }
 .terminal-scroll::-webkit-scrollbar-thumb {
-  background: #3b82f6; 
+  background: #3b82f6;
   border-radius: 4px;
 }
 .terminal-scroll::-webkit-scrollbar-thumb:hover {
-  background: #2563eb; 
+  background: #2563eb;
 }

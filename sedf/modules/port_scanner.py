@@ -84,13 +84,23 @@ class SSRFPortScanner:
 
         results: List[PortScanResult] = []
         thread_count = min(getattr(self.args, "threads", 5), 20)
+        body_template = getattr(self.args, "data", None)
+
+        # Baseline: probe a random high port that's virtually guaranteed
+        # closed. Some "blind" proxies return the exact same outer response
+        # (status/body/timing) no matter what happens internally — without
+        # this baseline, every port would be misclassified as "open" just
+        # because the outer response looks superficially successful.
+        import random
+        control_port = random.randint(40000, 59999)
+        baseline = self._capture_baseline(control_port, base_url_template, body_template)
 
         logger.info(f"[PORT SCAN] Probing {len(ports)} ports on {self.internal_ip} via SSRF ...")
 
         with ThreadPoolExecutor(max_workers=thread_count) as executor:
             future_to_port = {
                 executor.submit(
-                    self._probe_port, port, base_url_template
+                    self._probe_port, port, base_url_template, body_template, baseline
                 ): port
                 for port in ports
             }
@@ -108,25 +118,53 @@ class SSRFPortScanner:
         self._print_summary(results)
         return results
 
-    def _probe_port(self, port: int, base_url_template: str = None) -> PortScanResult:
-        service = PORT_SERVICE_MAP.get(port, "unknown")
+    def _fetch_port_response(
+        self, port: int, base_url_template: str = None, body_template: str = None
+    ) -> dict:
+        """Send one SSRF probe for a given port and return the raw response."""
         payload = f"http://{self.internal_ip}:{port}/"
 
-        if base_url_template and "FUZZ" in base_url_template:
+        # POST-body FUZZ injection takes precedence, mirroring Scanner's
+        # own body-vs-URL injection precedence.
+        injected_body = None
+        if body_template and "FUZZ" in body_template:
+            injected_body = body_template.replace("FUZZ", payload, 1)
+            url = base_url_template
+        elif base_url_template and "FUZZ" in base_url_template:
             url = base_url_template.replace("FUZZ", payload)
         else:
             url = payload
 
-        resp = self.client.get(url)
+        return self.client.get(url, override_body=injected_body)
+
+    def _capture_baseline(
+        self, control_port: int, base_url_template: str = None, body_template: str = None
+    ) -> dict:
+        """Fingerprint the proxy's response for a port that's virtually
+        guaranteed closed, so _classify can detect a 'blind' proxy whose
+        outer response never changes regardless of internal port state."""
+        resp = self._fetch_port_response(control_port, base_url_template, body_template)
+        return {
+            "status": resp.get("status_code", 0),
+            "body_len": len(resp.get("body", "")),
+            "elapsed": resp.get("elapsed", 0.0),
+        }
+
+    def _probe_port(
+        self, port: int, base_url_template: str = None, body_template: str = None,
+        baseline: dict = None,
+    ) -> PortScanResult:
+        service = PORT_SERVICE_MAP.get(port, "unknown")
+        resp = self._fetch_port_response(port, base_url_template, body_template)
         elapsed = resp.get("elapsed", 0.0)
         body = resp.get("body", "")
         status = resp.get("status_code", 0)
 
-        state, evidence = self._classify(status, elapsed, body, port)
+        state, evidence = self._classify(status, elapsed, body, port, baseline)
         return PortScanResult(port, state, service, evidence, elapsed)
 
     def _classify(
-        self, status: int, elapsed: float, body: str, port: int
+        self, status: int, elapsed: float, body: str, port: int, baseline: dict = None
     ):
         """Determine port state from response characteristics."""
 
@@ -159,6 +197,24 @@ class SSRFPortScanner:
         for indicator, label in banner_indicators.items():
             if indicator in body:
                 return "open", f"{label} received ({elapsed:.2f}s)"
+
+        # Blind-proxy guard: if this response is statistically indistinguishable
+        # from the control-port baseline (a port that's virtually guaranteed
+        # closed), the outer response doesn't vary with internal port state at
+        # all — e.g. a "blind" endpoint that always returns the same ack
+        # regardless of what happened internally. Claiming "open" here would
+        # be a false positive for every single port tested.
+        if baseline is not None:
+            same_status = status == baseline["status"]
+            same_body_len = abs(len(body) - baseline["body_len"]) <= 5
+            timing_tolerance = max(0.05, baseline["elapsed"] * 0.5)
+            same_timing = abs(elapsed - baseline["elapsed"]) <= timing_tolerance
+            if same_status and same_body_len and same_timing:
+                return "unknown", (
+                    f"HTTP {status} in {elapsed:.2f}s — identical to the closed-port "
+                    f"control probe; this endpoint's response doesn't vary with "
+                    f"internal state, so port status can't be determined this way"
+                )
 
         # Non-zero status and fast → likely open but returning error
         if status > 0 and elapsed < self.OPEN_TIMEOUT_THRESHOLD:

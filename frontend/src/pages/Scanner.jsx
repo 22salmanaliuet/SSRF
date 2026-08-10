@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import LiveTerminal from '../components/LiveTerminal';
@@ -21,7 +21,7 @@ const SeverityBadge = ({ severity }) => {
 };
 
 const Scanner = () => {
-  const [targetUrl, setTargetUrl] = useState(() => sessionStorage.getItem('scannerUrl') || 'http://localhost:5000/fetch?url=FUZZ');
+  const [targetUrl, setTargetUrl] = useState(() => sessionStorage.getItem('scannerUrl') || 'http://localhost:5000/api/preview/link?url=FUZZ');
   const [method, setMethod] = useState(() => sessionStorage.getItem('scannerMethod') || 'GET');
   const [postData, setPostData] = useState(() => sessionStorage.getItem('scannerPostData') || '');
   const [scanMode, setScanMode] = useState(() => sessionStorage.getItem('scannerMode') || 'basic');
@@ -40,8 +40,20 @@ const Scanner = () => {
   }, [targetUrl, method, postData, scanMode, logs, vulns, status]);
   
   const [scanId, setScanId] = useState(null);
-  const [ws, setWs] = useState(null);
+  const wsRef = useRef(null);
   const navigate = useNavigate();
+
+  // Close any live scan socket when the user navigates away, so a zombie
+  // connection can't keep writing logs/vulns/status into sessionStorage
+  // after this component has unmounted.
+  useEffect(() => {
+    return () => {
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, []);
 
   // Build exploit URL by replacing FUZZ with specific payload, then navigate
   const exploitVuln = (vuln) => {
@@ -79,8 +91,8 @@ const Scanner = () => {
       setScanId(id);
       
       const socket = new WebSocket(`ws://localhost:8000/scan/ws/${id}`);
-      setWs(socket);
-      
+      wsRef.current = socket;
+
       socket.onmessage = (event) => {
         const data = JSON.parse(event.data);
         setLogs(prev => [...prev, data]);
@@ -108,8 +120,9 @@ const Scanner = () => {
   };
   
   const stopScan = () => {
-    if (ws) {
-      ws.close();
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
     }
     setStatus('complete');
   };

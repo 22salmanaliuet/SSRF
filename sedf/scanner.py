@@ -10,7 +10,7 @@ import uuid
 import threading
 from typing import List, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
+from urllib.parse import urlparse, parse_qs, urlencode, urlunparse, quote
 
 from sedf.utils.logger import get_logger
 from sedf.utils.http_client import HTTPClient
@@ -203,9 +203,14 @@ class Scanner:
             modified = parsed._replace(path=new_path)
             return urlunparse(modified)
 
-        # Replace or add the parameter
-        params[param] = [payload]
-        new_query = urlencode(params, doseq=True)
+        # Replace or add the parameter. The payload is inserted as-is
+        # (not passed through urlencode) so already percent-encoded
+        # bypass/encoded payloads aren't double-encoded on the wire —
+        # only the other, untouched params get urlencoded.
+        other_params = {k: v for k, v in params.items() if k != param}
+        new_query = urlencode(other_params, doseq=True) if other_params else ""
+        param_pair = f"{quote(param, safe='')}={payload}"
+        new_query = f"{new_query}&{param_pair}" if new_query else param_pair
         modified = parsed._replace(query=new_query)
         return urlunparse(modified)
 
@@ -226,11 +231,21 @@ class Scanner:
         # Build all (param, payload) tasks
         tasks = [(param, payload) for param in params for payload in payloads]
 
+        # Baseline: fetch the response for a harmless external URL once per
+        # param, so we can later tell a genuinely different (leaked internal
+        # content) response apart from an app that returns the same shell
+        # for every payload — without this, the SPA-shell guard in
+        # _analyse_response would also suppress real disclosures that
+        # happen to be HTML (e.g. an internal admin page).
+        baseline_lengths = {param: self._capture_baseline(url, param) for param in params}
+
         thread_count = min(self.args.threads, 20)
 
         with ThreadPoolExecutor(max_workers=thread_count) as executor:
             future_to_task = {
-                executor.submit(self._test_single, url, param, payload): (param, payload)
+                executor.submit(
+                    self._test_single, url, param, payload, baseline_lengths.get(param)
+                ): (param, payload)
                 for param, payload in tasks
             }
             for future in as_completed(future_to_task):
@@ -244,7 +259,28 @@ class Scanner:
                     param, payload = future_to_task[future]
                     logger.debug(f"  Task error [{param}={payload[:30]}]: {exc}")
 
-    def _test_single(self, base_url: str, param: str, payload: str) -> Optional[ScanResult]:
+    def _capture_baseline(self, base_url: str, param: str) -> Optional[int]:
+        """Fetch the response length for a harmless external URL, used to
+        detect payload responses that genuinely diverge from it (see
+        _scan_target). Never raises; returns None on any failure."""
+        baseline_payload = "https://example.com/"
+        try:
+            if param == "__body__":
+                post_data_template = getattr(self.args, "data", None) or ""
+                injected_body = post_data_template.replace("FUZZ", baseline_payload, 1)
+                resp = self.client.get(base_url, override_body=injected_body)
+            else:
+                test_url = self._build_url(base_url, param, baseline_payload)
+                resp = self.client.get(test_url)
+            if not resp.get("status_code"):
+                return None
+            return len(resp.get("body", ""))
+        except Exception:
+            return None
+
+    def _test_single(
+        self, base_url: str, param: str, payload: str, baseline_len: Optional[int] = None
+    ) -> Optional[ScanResult]:
         """Send a single SSRF test request and analyse the response."""
         if self._stop_event.is_set():
             return None
@@ -288,7 +324,7 @@ class Scanner:
 
         # Analyse response
         is_vulnerable, evidence = self._analyse_response(
-            resp, payload, param, oob_token
+            resp, payload, param, oob_token, baseline_len
         )
 
         result = ScanResult(
@@ -326,12 +362,23 @@ class Scanner:
     @staticmethod
     def _needs_auth(body: str, status: int) -> bool:
         """Detect if endpoint returned an authentication error."""
-        auth_indicators = ["401", "403", "Unauthorized", "Forbidden",
-                           "invalid token", "No Authorization", "jwt"]
+        # Note: "401"/"403" are intentionally NOT matched as bare body
+        # substrings — they match unrelated numbers (ids, ports, timestamps)
+        # in legitimate leaked content. The status code already covers the
+        # real auth-failure case.
+        auth_indicators = ["unauthorized", "forbidden",
+                            "invalid token", "no authorization"]
         if status in (401, 403):
             return True
         body_lower = body.lower()
-        return any(a.lower() in body_lower for a in auth_indicators)
+        return any(a in body_lower for a in auth_indicators)
+
+    INTERNAL_HOST_MARKERS = [
+        "127.0.0.1", "localhost", "169.254", "0.0.0.0",
+        "10.", "192.168.", "172.16.", "172.17.", "172.18.", "172.19.",
+        "172.20.", "172.21.", "172.22.", "172.23.", "172.24.", "172.25.",
+        "172.26.", "172.27.", "172.28.", "172.29.", "172.30.", "172.31.",
+    ]
 
     def _analyse_response(
         self,
@@ -339,6 +386,7 @@ class Scanner:
         payload: str,
         param: str,
         oob_token: Optional[str],
+        baseline_len: Optional[int] = None,
     ):
         """
         Heuristic analysis to determine if the response indicates SSRF.
@@ -357,9 +405,63 @@ class Scanner:
         elapsed = resp.get("elapsed", 0.0)
         headers = resp.get("headers", {})
 
+        # Some apps reflect the requested URL back verbatim (canonical tags,
+        # SPA hydration state, analytics snippets, error messages) even when
+        # no internal fetch ever happened. Several of our own indicator
+        # strings below (cloud metadata IP/path in particular) are also
+        # substrings of the payloads we send, so a plain echo of the payload
+        # would otherwise false-positive as a "leak". Scrub any literal echo
+        # of our own payload before running indicator checks against it.
+        indicator_body = body.replace(payload, "") if payload and payload in body else body
+
+        # 1. Cloud metadata indicators — checked before the SPA-shell/auth
+        #    guards below since these strings are high-confidence evidence
+        #    on their own, even when wrapped in an HTML error/debug page
+        #    that would otherwise be discarded as an SPA shell.
+        cloud_indicators = [
+            "ami-id", "instance-id", "iam/security-credentials",
+            "metadata.google.internal", "169.254.169.254",
+            "computeMetadata", "azure-metadata",
+        ]
+        for indicator in cloud_indicators:
+            if indicator.lower() in indicator_body.lower():
+                return True, f"Cloud metadata indicator found: '{indicator}'"
+
+        # 2. Internal file content indicators — same reasoning as above.
+        file_indicators = [
+            "root:x:", "[mysql]", "/bin/bash", "daemon:x:", "sys:x:",
+            "$6$", "$5$", "$1$"
+        ]
+        for indicator in file_indicators:
+            if indicator in indicator_body:
+                return True, f"Internal file content indicator: '{indicator}'"
+
+        # 2.5 Baseline divergence: on an internal-looking payload, a response
+        #     whose length differs substantially from the app's response to a
+        #     harmless external URL indicates genuinely different content was
+        #     returned (e.g. an internal admin page proxied back verbatim) —
+        #     even though it's HTML and would otherwise be written off as an
+        #     SPA shell below. Requires a real status code (rules out
+        #     connection-error bodies) and a large-enough absolute+relative
+        #     delta to avoid flagging minor template differences (timestamps,
+        #     nonces, etc.) as false positives.
+        if (
+            baseline_len is not None
+            and status == 200
+            and any(marker in payload for marker in self.INTERNAL_HOST_MARKERS)
+        ):
+            delta = abs(len(body) - baseline_len)
+            if delta > 80 and delta > baseline_len * 0.15:
+                return True, (
+                    f"Response diverges from baseline for internal-host payload "
+                    f"(baseline {baseline_len}b vs {len(body)}b) — possible internal content disclosure"
+                )
+
         # ── False Positive Guard ──────────────────────────────────────────────
         # If the response is an SPA HTML shell, skip — it's a false positive.
         # Real SSRF responses will have JSON or binary content, not <!DOCTYPE.
+        # (High-confidence indicators above have already been checked, so this
+        # guard only suppresses the weaker heuristics below.)
         if self._is_spa_shell(body, headers):
             return False, ""
 
@@ -368,32 +470,13 @@ class Scanner:
             logger.debug(f"  Auth required for payload: {payload[:50]}")
             return False, ""
 
-        # 1. Cloud metadata indicators (only valid if NOT SPA shell)
-        cloud_indicators = [
-            "ami-id", "instance-id", "iam/security-credentials",
-            "metadata.google.internal", "169.254.169.254",
-            "computeMetadata", "azure-metadata",
-        ]
-        for indicator in cloud_indicators:
-            if indicator.lower() in body.lower():
-                return True, f"Cloud metadata indicator found: '{indicator}'"
-
-        # 2. Internal file content indicators
-        file_indicators = [
-            "root:x:", "[mysql]", "/bin/bash", "daemon:x:", "sys:x:",
-            "$6$", "$5$", "$1$"
-        ]
-        for indicator in file_indicators:
-            if indicator in body:
-                return True, f"Internal file content indicator: '{indicator}'"
-
         # 3. localhost/127.0.0.1 in body — ONLY valid if body is JSON or plaintext
         #    (not HTML, to avoid SPA false positives)
         content_type = headers.get("Content-Type", headers.get("content-type", ""))
         is_json_response = "application/json" in content_type
         is_plain_text    = "text/plain" in content_type
         if (is_json_response or is_plain_text) and any(
-            ind in body for ind in ["localhost", "127.0.0.1"]
+            ind in indicator_body for ind in ["localhost", "127.0.0.1"]
         ):
             return True, f"Internal address found in {'JSON' if is_json_response else 'text'} response"
 
@@ -504,6 +587,10 @@ class Scanner:
             return Severity.CRITICAL
         if "Internal service" in evidence or "OOB callback" in evidence:
             return Severity.HIGH
+        if "diverges from baseline" in evidence:
+            return Severity.HIGH
+        if "Internal address found" in evidence:
+            return Severity.MEDIUM
         if "200" in evidence and "internal" in evidence.lower():
             return Severity.MEDIUM
         if "time anomaly" in evidence or "error exposed" in evidence:

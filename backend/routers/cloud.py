@@ -1,3 +1,5 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from pydantic import BaseModel
 from fastapi import APIRouter
 import argparse
@@ -26,17 +28,22 @@ async def extract_cloud(req: CloudExtractRequest):
     )
     client = HTTPClient(args)
     extractor = CloudMetaExtractor(args, client, req.target_url)
-    
-    # Run the extractor
-    provider = req.provider.lower()
-    findings = []
-    
-    if provider == "all":
-        for p in ["aws", "gcp", "azure"]:
-            findings.extend(extractor.run(p))
-    else:
-        findings = extractor.run(provider)
-        
+
+    def _run():
+        provider = req.provider.lower()
+        if provider == "all":
+            findings = []
+            for p in ["aws", "gcp", "azure"]:
+                findings.extend(extractor.run(p))
+            return findings
+        return extractor.run(provider)
+
+    # extractor.run() makes several sequential blocking HTTP requests — run
+    # it off the event loop so it doesn't freeze the rest of the backend.
+    loop = asyncio.get_running_loop()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        findings = await loop.run_in_executor(pool, _run)
+
     return {
         "status": "success",
         "message": f"Extracted {len(findings)} cloud metadata records.",

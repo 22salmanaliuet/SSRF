@@ -11,7 +11,7 @@ const PayloadLibrary = () => {
 
   useEffect(() => {
     // Fetch categories on mount
-    axios.get('http://localhost:8000/payloads').then(res => {
+    axios.get('http://localhost:8000/payloads/').then(res => {
       setCategories(res.data.categories);
       // Fetch all payloads initially
       fetchPayloads('all');
@@ -20,6 +20,7 @@ const PayloadLibrary = () => {
 
   const fetchPayloads = (category) => {
     setActiveTab(category);
+    setCopiedId(null);
     axios.get(`http://localhost:8000/payloads/${category}`).then(res => {
       setPayloads(res.data);
     }).catch(console.error);

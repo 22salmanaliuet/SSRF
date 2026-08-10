@@ -188,7 +188,17 @@ class TestScanner(unittest.TestCase):
         result = scanner._build_url(
             "http://test.local/?url=original", "url", "http://127.0.0.1"
         )
-        self.assertIn("http%3A%2F%2F127.0.0.1", result)
+        # Payload is inserted as-is (not re-urlencoded) so already
+        # percent-encoded bypass/encoded payloads aren't double-encoded.
+        self.assertIn("url=http://127.0.0.1", result)
+
+    def test_build_url_does_not_double_encode_payload(self):
+        scanner, _ = self._make_scanner()
+        result = scanner._build_url(
+            "http://test.local/?url=original", "url", "http%3A%2F%2F127.0.0.1"
+        )
+        self.assertIn("url=http%3A%2F%2F127.0.0.1", result)
+        self.assertNotIn("%253A", result)
 
     def test_analyse_cloud_metadata(self):
         scanner, _ = self._make_scanner()

@@ -61,7 +61,7 @@ def get_free_port() -> int:
         s.bind(('', 0))
         return s.getsockname()[1]
 
-def build_args_from_request(req: ScanRequest) -> argparse.Namespace:
+def build_args_from_request(req: ScanRequest, scan_id: str) -> argparse.Namespace:
     return argparse.Namespace(
         url=req.target_url,
         payloads="all" if req.scan_mode == "full" else "default",
@@ -84,7 +84,9 @@ def build_args_from_request(req: ScanRequest) -> argparse.Namespace:
         method=req.method,
         data=req.data,
         cookies=None,
-        output=None,
+        # Unique per-scan filename so every scan gets its own report instead
+        # of every scan overwriting the same "sedf_report.json".
+        output=f"sedf_report_{scan_id[:8]}",
         format="json",
         verbose=True,
         quiet=False,
@@ -96,22 +98,29 @@ def build_args_from_request(req: ScanRequest) -> argparse.Namespace:
     )
 
 def run_scan_sync(scan_id: str, req: ScanRequest, queue: asyncio.Queue, main_loop: asyncio.AbstractEventLoop):
+    reporter = None
     try:
-        args = build_args_from_request(req)
+        args = build_args_from_request(req, scan_id)
         reporter = WebSocketReporter(args, queue, main_loop)
-        
+
         asyncio.run_coroutine_threadsafe(queue.put({"type": "log", "message": f"[*] Starting scan on {req.target_url}..."}), main_loop)
         scanner = Scanner(args, reporter)
         scanner.run()
-        reporter.finalize()
-        
-        # Save results to memory
+
+        # Persist results before notifying the client the scan is done, so a
+        # REST fetch triggered by the "done" WebSocket event always sees the
+        # final state rather than racing the write below.
         active_scans[scan_id]["status"] = "complete"
         active_scans[scan_id]["completed_at"] = datetime.now()
         active_scans[scan_id]["vulnerabilities"] = reporter.findings
+        reporter.finalize()
     except Exception as e:
-        asyncio.run_coroutine_threadsafe(queue.put({"type": "error", "message": str(e)}), main_loop)
+        # Preserve any findings already collected before the failure instead
+        # of leaving "vulnerabilities" as the initial empty list.
         active_scans[scan_id]["status"] = "error"
+        active_scans[scan_id]["completed_at"] = datetime.now()
+        active_scans[scan_id]["vulnerabilities"] = reporter.findings if reporter else []
+        asyncio.run_coroutine_threadsafe(queue.put({"type": "error", "message": str(e)}), main_loop)
 
 @router.post("/", response_model=Dict[str, str])
 async def start_scan(request: ScanRequest, background_tasks: BackgroundTasks):

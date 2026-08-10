@@ -45,40 +45,12 @@ services:
   metadata-mock:
     image: python:3.11-slim
     container_name: sedf_lab_metadata
+    volumes:
+      - ./lab_services/metadata_mock.py:/app/metadata_mock.py:ro
     networks:
       ssrf_lab:
         ipv4_address: 172.20.0.30
-    command: >
-      sh -c "pip install flask -q &&
-             python -c \"
-      from flask import Flask, jsonify
-      app = Flask(__name__)
-      
-      @app.route('/latest/meta-data/')
-      def meta_root():
-          return 'ami-id\nhostname\niam/\ninstance-id\npublic-ipv4\n'
-      
-      @app.route('/latest/meta-data/iam/security-credentials/')
-      def iam():
-          return 'LabRole\n'
-      
-      @app.route('/latest/meta-data/iam/security-credentials/LabRole')
-      def creds():
-          return jsonify({
-              'Code': 'Success',
-              'Type': 'AWS-HMAC',
-              'AccessKeyId': 'AKIAIOSFODNN7EXAMPLE',
-              'SecretAccessKey': 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
-              'Token': 'AQoXnyc4lcK4w==',
-              'Expiration': '2099-01-01T00:00:00Z'
-          })
-      
-      @app.route('/latest/meta-data/hostname')
-      def hostname():
-          return 'ip-172-20-0-30.us-east-1.compute.internal'
-      
-      app.run(host='0.0.0.0', port=80)
-      \""
+    command: sh -c "pip install flask -q && python /app/metadata_mock.py"
     restart: unless-stopped
 
   # ── HTTP OOB callback listener (for blind SSRF testing) ───────────────────
@@ -87,22 +59,9 @@ services:
     container_name: sedf_lab_callback
     ports:
       - "8888:8888"
-    command: >
-      python -c "
-      from http.server import BaseHTTPRequestHandler, HTTPServer
-      import datetime
-      
-      class H(BaseHTTPRequestHandler):
-          def do_GET(self):
-              print(f'[OOB CALLBACK] {datetime.datetime.now()} token={self.path} from={self.client_address[0]}', flush=True)
-              self.send_response(200)
-              self.end_headers()
-              self.wfile.write(b'OK')
-          def log_message(self, *a): pass
-      
-      print('[*] OOB Callback listener on 0.0.0.0:8888', flush=True)
-      HTTPServer(('0.0.0.0', 8888), H).serve_forever()
-      "
+    volumes:
+      - ./lab_services/callback_listener.py:/app/callback_listener.py:ro
+    command: python /app/callback_listener.py
     networks:
       ssrf_lab:
         ipv4_address: 172.20.0.40

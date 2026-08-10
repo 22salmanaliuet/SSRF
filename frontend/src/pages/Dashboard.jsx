@@ -1,16 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
-import { Activity, Bug, Shield, BookOpen } from 'lucide-react';
+import { Activity, Bug, AlertTriangle, BookOpen } from 'lucide-react';
 import axios from 'axios';
 
 const StatCard = ({ title, value, icon, color }) => (
-  <div className="bg-card p-6 rounded-xl border border-gray-800 flex items-center justify-between">
+  <div className="group bg-card p-6 rounded-xl border border-gray-800 flex items-center justify-between hover:border-gray-700 hover:-translate-y-0.5 transition-all duration-200">
     <div>
-      <p className="text-gray-400 text-sm font-medium mb-1">{title}</p>
-      <h3 className="text-3xl font-bold">{value}</h3>
+      <p className="text-gray-400 text-sm font-medium mb-1.5 tracking-wide">{title}</p>
+      <h3 className="text-3xl font-bold tabular-nums">{value}</h3>
     </div>
-    <div className={`p-4 rounded-lg bg-${color}/10 text-${color}`}>
+    <div className={`p-4 rounded-lg bg-${color}/10 text-${color} transition-transform duration-200 group-hover:scale-105`}>
       {icon}
     </div>
   </div>
@@ -21,7 +21,7 @@ const Dashboard = () => {
   const [reports, setReports] = useState([]);
   const [payloadCount, setPayloadCount] = useState(0);
   const [vulnCount, setVulnCount] = useState(0);
-  const [defenseCount, setDefenseCount] = useState(0);
+  const [criticalCount, setCriticalCount] = useState(0);
 
   const [chartData, setChartData] = useState([
     { name: 'Critical', value: 0, fill: '#ef4444' },
@@ -31,7 +31,7 @@ const Dashboard = () => {
   ]);
 
   useEffect(() => {
-    axios.get('http://localhost:8000/reports').then(res => {
+    axios.get('http://localhost:8000/reports/').then(res => {
       const data = res.data || [];
       setReports(data);
       
@@ -50,17 +50,16 @@ const Dashboard = () => {
         }
       });
       setVulnCount(totalVulns);
+      setCriticalCount(sevCounts.CRITICAL + sevCounts.HIGH);
       setChartData([
         { name: 'Critical', value: sevCounts.CRITICAL, fill: '#ef4444' },
         { name: 'High', value: sevCounts.HIGH, fill: '#f97316' },
         { name: 'Medium', value: sevCounts.MEDIUM, fill: '#eab308' },
         { name: 'Low', value: sevCounts.LOW, fill: '#0ea5e9' }
       ]);
-      // Count defenses tested based on report names (e.g. if they contain defense)
-      // Or just leave at 0 until a real defense test runs.
     }).catch(console.error);
 
-    axios.get('http://localhost:8000/payloads').then(res => {
+    axios.get('http://localhost:8000/payloads/').then(res => {
       if(res.data && res.data.count) setPayloadCount(res.data.count);
     }).catch(console.error);
   }, []);
@@ -84,7 +83,7 @@ const Dashboard = () => {
         <StatCard title="Total Scans" value={reports.length} icon={<Activity size={24} />} color="blue-500" />
         <StatCard title="Vulns Found" value={vulnCount} icon={<Bug size={24} />} color="red-500" />
         <StatCard title="Payloads" value={payloadCount} icon={<BookOpen size={24} />} color="green-500" />
-        <StatCard title="Defenses Tested" value={defenseCount} icon={<Shield size={24} />} color="purple-500" />
+        <StatCard title="Critical/High Findings" value={criticalCount} icon={<AlertTriangle size={24} />} color="purple-500" />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
