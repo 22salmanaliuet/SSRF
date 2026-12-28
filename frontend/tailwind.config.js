@@ -6,16 +6,22 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+      },
       colors: {
-        background: "#0f1117",
-        card: "#1a1d27",
-        primary: "#3b82f6",
-        critical: "#ef4444",
-        high: "#f97316",
-        medium: "#eab308",
-        low: "#0ea5e9",
-        info: "#64748b"
-      }
+        background: "#090B10",
+        card: "#11141D",
+        inset: "#0A0D14",
+        primary: "#3B82F6",
+        critical: "#EF4444",
+        high: "#F97316",
+        medium: "#F59E0B",
+        low: "#06B6D4",
+        success: "#10B981",
+        info: "#64748B",
+      },
     },
   },
   plugins: [],

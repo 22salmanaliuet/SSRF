@@ -4,10 +4,10 @@
 
 @layer base {
   body {
-    @apply bg-background text-white antialiased font-sans;
+    @apply bg-background text-slate-100 antialiased font-sans;
     background-image:
-      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(59, 130, 246, 0.10), transparent 60%),
-      radial-gradient(ellipse 700px 500px at 100% 0%, rgba(59, 130, 246, 0.06), transparent 55%);
+      radial-gradient(ellipse 900px 500px at 15% -10%, rgba(59, 130, 246, 0.08), transparent 60%),
+      radial-gradient(ellipse 700px 500px at 100% 0%, rgba(6, 182, 212, 0.04), transparent 55%);
     background-attachment: fixed;
   }
 
@@ -16,49 +16,46 @@
   }
 
   :focus-visible {
-    outline: 2px solid #3b82f6;
+    outline: 2px solid #3B82F6;
     outline-offset: 2px;
-    border-radius: 4px;
+    border-radius: 6px;
   }
 
-  /* Slim, brand-coloured scrollbar app-wide (not just the terminal panel) */
   * {
     scrollbar-width: thin;
-    scrollbar-color: #2b3040 transparent;
+    scrollbar-color: #1F2433 transparent;
   }
   *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
   }
   *::-webkit-scrollbar-track {
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background: #2b3040;
+    background: #1F2433;
     border-radius: 4px;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: #3b82f6;
+    background: #3B82F6;
   }
 }
 
-/* Subtle depth on every card, without touching every page file */
 .bg-card {
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 20px -12px rgba(0, 0, 0, 0.55);
-  transition: border-color 150ms ease;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.04), 0 10px 24px -14px rgba(0, 0, 0, 0.65);
+  transition: border-color 150ms ease, transform 150ms ease;
 }
 
-/* Custom Scrollbar for Terminal (kept distinct: slightly bolder than the app-wide one) */
 .terminal-scroll::-webkit-scrollbar {
-  width: 8px;
+  width: 7px;
 }
 .terminal-scroll::-webkit-scrollbar-track {
-  background: #1a1d27;
+  background: #06080C;
 }
 .terminal-scroll::-webkit-scrollbar-thumb {
-  background: #3b82f6;
+  background: #232838;
   border-radius: 4px;
 }
 .terminal-scroll::-webkit-scrollbar-thumb:hover {
-  background: #2563eb;
+  background: #3B82F6;
 }
